@@ -17,14 +17,32 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
     //////////////////////////////////////
 
     // step-1 画像データをメインメモリ上にロードする
+    Bitmap imagebmp;
+    imagebmp.Load("Assets/image/original.bmp");
 
-    // step-2 画像データをグラフィックスメモリに送るために構造化バッファーを作成
+    // step-2 画像データをグラフィックスメモリに送るためにストラクチャードバッファを作成
+    StructuredBuffer inputImageBmpSB;
+    inputImageBmpSB.Init(
+        imagebmp.GetPixelSizeInBytes(), // 第一引数は1画素のサイズ
+        imagebmp.GetNumPixel(),         // ピクセルの数を取得
+        imagebmp.GetImageAddress()      // 画像データの先頭アドレス
+    );
 
-    // step-3 モノクロ化した画像を受け取るための読み書き可能な構造化バッファーを作成
+    // step-3 モノクロ化した画像を受け取るためのRWストラクチャバッファを作成
+    RWStructuredBuffer outputImageBmpRWSB;
+    outputImageBmpRWSB.Init(
+        imagebmp.GetPixelSizeInBytes(), // 第一引数は1画素のサイズ
+        imagebmp.GetNumPixel(),         // ピクセルの数を取得
+        imagebmp.GetImageAddress()      // 画像データの先頭アドレス
+    );
 
     // step-4 入力データと出力データをディスクリプタヒープに登録する
+    DescriptorHeap ds;
+    ds.RegistShaderResource(0, inputImageBmpSB);
+    ds.RegistUnorderAccessResource(0, outputImageBmpRWSB);
+    ds.Commit();
 
-    // コンピュートシェーダーのロード
+    //コンピュートシェーダのロード
     Shader cs;
     cs.LoadCS("Assets/shader/sample.fx", "CSMain");
 
@@ -48,12 +66,23 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLi
         //////////////////////////////////////
         // ここからDirectComputeへのディスパッチ命令
         //////////////////////////////////////
+
         // step-5 ディスパッチコールを実行する
+        renderContext.SetComputeRootSignature(rs);
+        renderContext.SetPipelineState(pipelineState);
+        renderContext.SetComputeDescriptorHeap(ds);
+
+        // ピクセル数は512×512 = 262,144ピクセル
+        // 4つのスレッドを生成するコンピュートシェーダ―なので、
+        // 262,144 ÷ 4 = 65,536個のスレッドグループを作成する
+        renderContext.Dispatch(65536/2, 1, 1);
 
         // フレーム終了
         g_engine->EndFrame();
 
         // step-6 モノクロにした画像を保存
+        imagebmp.Copy(outputImageBmpRWSB.GetResourceOnCPU());
+        imagebmp.Save("Assets/image/monochrome.bmp");
 
         MessageBox(nullptr, L"完成", L"通知", MB_OK);
         // デストロイ
